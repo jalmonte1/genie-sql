@@ -1,9 +1,10 @@
 # Handoff — `vwTpwpmChanges` dead-column fix (`MaterialSubstituted`)
 
-**Written:** 2026-10-19 · **Owner:** JAlmonte · **Status (2026-10-19, evening):** **APPLIED and validated on
-GenieDev** (FIC-SQL02, view `modify_date` 2026-10-19 17:40:01.560) — see §8. **Production (FIC-SQL01 `Genie`)
-NOT applied**: it still had the column per the user 2026-10-19; `deploy/FixGenieTpwpmChangesDeadColumn.sql`
-is ready for the user to run personally.
+**Written:** 2026-10-19 · **Owner:** JAlmonte · **Status (2026-10-20): SHIPPED.** Applied and validated on
+**GenieDev** (FIC-SQL02, view `modify_date` 2026-10-19 17:40:01.560); see §8. Applied on **production**
+(FIC-SQL01 `Genie`, view `modify_date` 2026-10-19 18:07:52.370 -04:00) by JAlmonte with
+`deploy/FixGenieTpwpmChangesDeadColumn.sql`. Query Store query_id 77 dropped from a 9.5 s average to 173 ms;
+see §9.
 
 **Scope of the session that picks this up:** apply and validate the fix on **`sqlb` / `GenieDev` only**,
 and produce a script the user will run on production **personally**. **Never connect to FIC-SQL01.**
@@ -216,3 +217,51 @@ with a blank line and ends `;CRLF CRLF`; dev's new text ends `;CRLF` (one traili
 original). The repo files are written so their batches are byte-exact: running the rollback restores
 `0x941C…`, and the deploy script reproduces `0x39DE…` and checks for it in its last `SELECT`.
 Don't reformat those files: any whitespace change breaks the comparison.
+
+## 9. Results — production, 2026-10-19 / 10-20
+JAlmonte ran `deploy/FixGenieTpwpmChangesDeadColumn.sql` on FIC-SQL01 `Genie` on the evening of 2026-10-19.
+No Claude session connected to FIC-SQL01; every figure below comes from a read the user ran on 2026-10-20.
+
+- **The ALTER ran.** The view's `modify_date` is **2026-10-19 18:07:52.370 -04:00**. A tripped hash guard
+  sets `NOEXEC ON`, which would have left the view unmodified, so the guard passed. Production's old text
+  therefore matched GenieDev's (`0x941C…`).
+- **Query Store, query_id 77** (`(@p0 uniqueidentifier,@p1 int)SELECT [t0].[Trans…`). The window is the 14 days
+  before the change vs. the time since, weighted by execution count. The interval the change landed in is
+  excluded.
+
+  | period | execs | avg ms | worst ms | avg logical reads |
+  |---|---|---|---|---|
+  | before | 598 | 9,526.7 | 52,273.9 | 10,753,576 |
+  | after | 10 | 173.0 | 253.5 | 22,954 |
+
+  **~55x faster on average, ~470x fewer logical reads.** The slowest run after the change (253 ms) still beats
+  the average before it by ~38x. The before-average (9.5 s) is above September's 5.5 s, so the problem had been
+  growing. This beats September's 12.2x because that test was 6 cold runs, while this is real traffic.
+- **Not read back directly:** the script's own closing checks (`matsub = 0`, 12 columns, `MATCHES GenieDev`).
+  The modify_date and the read collapse (JobMtl was ~99% of the reads) make the drop near-certain. For proof,
+  run the §4.1 `sys.columns` check on FIC-SQL01.
+- **Small sample:** "after" is 10 executions from the first evening. Re-running the comparison below after a
+  week of traffic would firm it up.
+- §7 still stands: re-measure before touching the rest of query 77's cost.
+
+The before/after query (read-only; run in SSMS on FIC-SQL01). It splits at the view's `modify_date`, converted
+to an offset because Query Store intervals are `datetimeoffset`:
+```sql
+USE [Genie];
+DECLARE @changed datetimeoffset =
+    (SELECT TODATETIMEOFFSET(modify_date, DATEPART(TZOFFSET, SYSDATETIMEOFFSET()))
+     FROM sys.objects WHERE object_id = OBJECT_ID('dbo.vwTpwpmChanges'));
+SELECT CASE WHEN rsi.end_time <= @changed THEN '1 before' ELSE '2 after' END AS period,
+       SUM(rs.count_executions) AS execs,
+       CAST(SUM(rs.avg_duration * rs.count_executions) / SUM(rs.count_executions) / 1000.0 AS decimal(18,1)) AS avg_ms,
+       CAST(MAX(rs.max_duration) / 1000.0 AS decimal(18,1)) AS worst_ms,
+       CAST(SUM(rs.avg_logical_io_reads * rs.count_executions) / SUM(rs.count_executions) AS bigint) AS avg_reads
+FROM sys.query_store_plan p
+JOIN sys.query_store_runtime_stats rs ON rs.plan_id = p.plan_id
+JOIN sys.query_store_runtime_stats_interval rsi ON rsi.runtime_stats_interval_id = rs.runtime_stats_interval_id
+WHERE p.query_id = 77
+  AND (rsi.end_time <= @changed OR rsi.start_time >= @changed)  -- skip the interval the change landed in
+  AND rsi.start_time >= DATEADD(day, -14, @changed)
+GROUP BY CASE WHEN rsi.end_time <= @changed THEN '1 before' ELSE '2 after' END
+ORDER BY period;
+```

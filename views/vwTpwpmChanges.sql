@@ -1,10 +1,13 @@
 /* dbo.vwTpwpmChanges - NEW definition: MaterialSubstituted dropped (dead column; its correlated
    TOP (1) into epicor.JobMtl was computed for every row because of the DISTINCT). Otherwise identical
    to views/vwTpwpmChanges_rollback.sql (one trailing blank line fewer).
-   Server modify_date it reflects: GenieDev (FIC-SQL02) 2026-10-19 17:40:01.560 - applied there 2026-10-19.
-   NOT applied on production (FIC-SQL01 Genie) as of 2026-10-19. 12 columns.
-   SHA2_256 of the stored OBJECT_DEFINITION after apply:
+   Server modify_date it reflects:
+     GenieDev   (FIC-SQL02) 2026-10-19 17:40:01.560
+     production (FIC-SQL01 Genie) 2026-10-19 18:07:52.370 -04:00 - run by JAlmonte with
+     deploy/FixGenieTpwpmChangesDeadColumn.sql, whose hash guard requires prod's old text to equal dev's.
+   12 columns. SHA2_256 of the stored OBJECT_DEFINITION after apply on GenieDev:
      0x39DEA55A4F355C1EB9C341AAE5EEFED382108564D28F1757B0773662D6B3E7F8
+   Production should hash the same, but nobody has read its hash back directly.
    The text between the GOs is byte-exact with what GenieDev stored.
    This comment sits in its own batch so it does not become part of the stored definition. */
 GO

@@ -1,36 +1,17 @@
-/* GenieDev.dbo.vwActiveWorksheetPart — reconstruction of the definition applied
-   manually by JAlmonte. Server modify_date of the deployment this reflects:
-   2026-09-16 22:02:33.
-
-   HOW MUCH OF THIS IS VERIFIED
-   ----------------------------
-   claude_readonly lacks VIEW DEFINITION on this object, so OBJECT_DEFINITION()
-   returns NULL and the live text CANNOT be re-scripted from the server. This file
-   is hand-maintained and is the ONLY written copy. Treat it accordingly:
-
-   * The GeniePartNum CASE (and the identical epicor.Part join predicate) below
-     were updated on 2026-09-16 to the deployed logic: LEN(PartNumber) > 4 for
-     branch 1, and a plain ELSE tpwpm.MaterialID tail. Branch-by-branch behavioural
-     conformance against the live view is proven: 7,630/7,630 rows on branch 1,
-     12,375/12,375 on branch 2, 254/254 on the MaterialID branch, 0 exceptions.
-   * ALIAS CAVEAT: the deployed snippet was supplied using aliases `wp` (part) and
-     `w` (worksheet); this file uses `rp` and `tpw` throughout. The logic is the
-     same, the alias spellings may not be. The rest of the FROM/JOIN block has NOT
-     been verified against the live definition.
-   * The executed plan touches base tables that appear nowhere below — Vendor, Wish,
-     tblProjectWorksheetHardware — presumably via the nested views vwReleasedPart /
-     vwDrawingPullFlag. So this file is known to be incomplete, not merely unverified.
-   * PrevGeniePartNum (below) is a diagnostic column slated for removal by JAlmonte.
-     It is NOT a faithful replay of the pre-change value and its A/B comparison is a
-     tautology — see docs/HANDOFF_vwActiveWorksheetPart.md §5.
-
-   Granting VIEW DEFINITION ON OBJECT::dbo.vwActiveWorksheetPart TO claude_readonly
-   would remove the need for this file to be maintained by hand. */
+/* GenieDev.dbo.vwActiveWorksheetPart - as applied by deploy/DrawingPullFlag_1_views.sql.
+   Scripted verbatim with OBJECT_DEFINITION() from FIC-SQL02 (sqlb) / GenieDev on 2026-12-10
+   (claude_readonly now has VIEW DEFINITION), then changed in two places only:
+     * PullDrawing is the stored tblProjectWorksheetPart.PullDrawing bit (0 when NULL). It no longer
+       re-derives the decision from vwDrawingPullFlag, Hardware_c and the order line.
+     * The LEFT JOIN to dbo.vwDrawingPullFlag is removed: the bit comes from dbo.vwReleasedPart (rp), which
+       now carries tblProjectWorksheetPart.PullDrawing (Genie writes the same value on every revision of a part).
+   Pre-change text: views/vwActiveWorksheetPart_rollback.sql.
+   This comment sits in its own batch so it does not become part of the stored definition. */
+GO
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_NULLS ON;
 GO
-
-ALTER VIEW dbo.vwActiveWorksheetPart
+CREATE VIEW [dbo].[vwActiveWorksheetPart]
 AS
 SELECT rp.TransactionID,
        rp.AuthorID,
@@ -41,7 +22,26 @@ SELECT rp.TransactionID,
        ISNULL(rel.GenieSplitID_c, 0) AS GenieSplitID_c,
        rp.PartNumber AS OrigPartNumber,
        rp.PartNumber,
-       -- RESOLVED KEY (new): also used verbatim as the EpiPart join predicate below.
+       --TRY_CONVERT(INT, mes.fnReplaceStockPartNumber(rp.PartNumber)) AS PartNumber,
+       --mes.fnReplaceStockPartNumber(CAST((CASE
+       --                                       WHEN EpiPart.PartNum IS NOT NULL
+       --                                            AND LEN(EpiPart.PartNum) > 4 THEN
+       --                                           EpiPart.PartNum
+       --                                       WHEN rp.PartNumber
+       --                                            BETWEEN 90000 AND 99999 THEN
+       --                                           FORMAT(rp.PartNumber, '00000')
+       --                                       WHEN rp.IsPhantom = 0
+       --                                            OR tpwpm.MaterialID = '13619' THEN
+       --                                           CONCAT(
+       --                                                     LTRIM(RTRIM(tpw.OrderNumber)),
+       --                                                     '-',
+       --                                                     FORMAT(rp.PartNumber, '00000')
+       --                                                 )
+       --                                       ELSE
+       --                                           tpwpm.MaterialID
+       --                                   END
+       --                                  ) AS NVARCHAR(50))
+       --                            ) AS GeniePartNum,
        CASE
            WHEN LEN(rp.PartNumber) > 4 THEN
                CONVERT(NVARCHAR, rp.PartNumber)
@@ -51,22 +51,6 @@ SELECT rp.TransactionID,
            ELSE
                tpwpm.MaterialID
        END AS GeniePartNum,
-       -- Diagnostic column: the OLD GeniePartNum CASE, retained for A/B comparison.
-       -- CAVEAT: its branch 1 reads EpiPart.PartNum, and EpiPart is now joined on the
-       -- NEW key, so this is NOT a faithful replay of the pre-change value.
-       CASE
-           WHEN EpiPart.PartNum IS NOT NULL
-                AND LEN(EpiPart.PartNum) > 4 THEN
-               EpiPart.PartNum
-           WHEN rp.PartNumber
-                BETWEEN 90000 AND 99999 THEN
-               FORMAT(rp.PartNumber, '00000')
-           WHEN rp.IsPhantom = 0
-                OR tpwpm.MaterialID = '13619' THEN
-               CONCAT(LTRIM(RTRIM(tpw.OrderNumber)), '-', FORMAT(rp.PartNumber, '00000'))
-           ELSE
-               tpwpm.MaterialID
-       END AS PrevGeniePartNum,
        rp.PartName,
        rp.PartDescription,
        rp.ColorID,
@@ -115,6 +99,8 @@ SELECT rp.TransactionID,
        tpw.CCN,
        CAST(tpw.OrderNumber AS INT) AS OrderNumber,
        tpw.WorksheetNumber,
+	   rp.IsOverridden, 
+	   rp.OverrideReason,
        rel.Company,
        rel.OrderNum,
        rel.OrderLine,
@@ -135,15 +121,46 @@ SELECT rp.TransactionID,
        icRel.OrderLine AS icOrderLine,
        icRel.OrderRelNum AS IcOrderRelNum,
        icRel.OurReqQty AS ICOurReqQty,
-       (CASE WHEN poRel.Linked = 0 THEN poRel.Company ELSE icPoRel.Company END) AS LinkedPOCompany,
-       (CASE WHEN poRel.Linked = 0 THEN poRel.PONum ELSE icPoRel.PONum END) AS LinkedPONum,
-       (CASE WHEN poRel.Linked = 0 THEN poRel.POLine ELSE icPoRel.POLine END) AS LinkedPOLine,
-       (CASE WHEN poRel.Linked = 0 THEN poRel.PORelNum ELSE icPoRel.PORelNum END) AS LinkedPORelNum,
+       (CASE
+            WHEN poRel.Linked = 0 THEN
+                poRel.Company
+            ELSE
+                icPoRel.Company
+        END
+       ) AS LinkedPOCompany,
+       (CASE
+            WHEN poRel.Linked = 0 THEN
+                poRel.PONum
+            ELSE
+                icPoRel.PONum
+        END
+       ) AS LinkedPONum,
+       (CASE
+            WHEN poRel.Linked = 0 THEN
+                poRel.POLine
+            ELSE
+                icPoRel.POLine
+        END
+       ) AS LinkedPOLine,
+       (CASE
+            WHEN poRel.Linked = 0 THEN
+                poRel.PORelNum
+            ELSE
+                icPoRel.PORelNum
+        END
+       ) AS LinkedPORelNum,
        jobPo.Company AS JobPoCompany,
        jobPo.PONum AS JobPO,
        jobPo.POLine AS JobPOLine,
        jobPo.PORelNum AS JobPORelNum,
        jobPo.Plant AS JobPOPlant,
+       --CAST((CASE
+       --          WHEN mes.fnReplaceStockPartNumber(EpiPart.PartNum) IS NOT NULL THEN
+       --              1
+       --          ELSE
+       --              0
+       --      END
+       --     ) AS BIT) AS PartExists,
        CONVERT(BIT, IIF(EpiPart.PartNum IS NOT NULL, 1, 0)) AS PartExists,
        rp.LineType,
        ISNULL(icRel.Make, rel.Make) AS Make,
@@ -154,12 +171,13 @@ SELECT rp.TransactionID,
        ISNULL(icRel.WarehouseCode, rel.WarehouseCode) AS WarehouseCode,
        job.JobNum,
        job.JobClosed,
-       CASE
-           WHEN ISNULL(job.QtyCompleted, 0) > ISNULL(assemQty.AssembledQty, 0) THEN
-               ISNULL(job.QtyCompleted, 0)
-           ELSE
-               ISNULL(assemQty.AssembledQty, 0)
-       END AS QtyCompleted,
+       --CASE
+       --    WHEN ISNULL(job.QtyCompleted, 0) > ISNULL(assemQty.AssembledQty, 0) THEN
+       --        ISNULL(job.QtyCompleted, 0)
+       --    ELSE
+       --        ISNULL(assemQty.AssembledQty, 0)
+       --END AS QtyCompleted,
+       ISNULL(job.QtyCompleted, 0) AS QtyCompleted,
        ISNULL(
                  ISNULL(icRel.OurStockShippedQty, rel.OurStockShippedQty)
                  + ISNULL(icRel.OurJobShippedQty, rel.OurJobShippedQty),
@@ -169,21 +187,11 @@ SELECT rp.TransactionID,
        dtl.PartNum AS PartNum,
        EpiPart.PartNum AS EpiPartNum,
        EpiPart.Drawing_c AS EpiPartDrawing,
+       --mes.fnReplaceStockPartNumber(dtl.PartNum) AS PartNum,
+       --mes.fnReplaceStockPartNumber(EpiPart.PartNum) AS EpiPartNum,
        EpiPart.ClassID,
        EpiPart.Stocked_c,
-       CAST((CASE
-                 WHEN ISNULL(EpiPart.Hardware_c, 0) = 0 THEN
-       (CASE
-            WHEN dtl.OrderLine IS NULL THEN
-                1
-            ELSE
-                ISNULL(pf.PullDrawing, 1)
-        END
-       )
-                 ELSE
-                     0
-             END
-            ) AS BIT) AS PullDrawing,
+       CAST(ISNULL(rp.PullDrawing, 0) AS BIT) AS PullDrawing, -- the stored flag via vwReleasedPart, set by Genie (DrawingPullRules) and edited by users
        CONVERT(   BIT,
                   CASE
                       WHEN tpw.AuthorID = '__' THEN
@@ -205,9 +213,6 @@ SELECT rp.TransactionID,
 FROM transfer.tblProjectWorksheet AS tpw
     INNER JOIN dbo.vwReleasedPart AS rp
         ON tpw.TransactionID = rp.TransactionID
-    LEFT OUTER JOIN dbo.vwDrawingPullFlag AS pf
-        ON pf.TransactionID = rp.TransactionID
-           AND pf.PartID = rp.PartID
     LEFT OUTER JOIN transfer.tblProjectWorksheetPartMaterial AS tpwpm
         ON tpwpm.TransactionID = rp.TransactionID
            AND tpwpm.PartID = rp.PartID
@@ -218,7 +223,6 @@ FROM transfer.tblProjectWorksheet AS tpw
                OR tpwpm.PieceNumber > 99
            )
            AND rp.IsPhantom = 1
-    -- THE CHANGE: single join, keyed on the resolved-key CASE (no self-reference).
     LEFT OUTER JOIN epicor.Part AS EpiPart
         ON EpiPart.Company = 'FUS'
            AND EpiPart.PartNum = CASE
@@ -230,7 +234,7 @@ FROM transfer.tblProjectWorksheet AS tpw
                                      ELSE
                                          tpwpm.MaterialID
                                  END
-    --AND EpiPart.PartNum = CAST(rp.PartNumber AS NVARCHAR)   -- previous (bare numeric) key
+    --AND EpiPart.PartNum = CAST(rp.PartNumber AS NVARCHAR)
     LEFT OUTER JOIN epicor.OrderRel AS rel
         ON rel.Company = tpw.CCN
            AND rel.FPBAuthorID_c = rp.AuthorID
@@ -289,6 +293,7 @@ WHERE (
           WHERE (tpwp2.TransactionID = rp.TransactionID)
                 AND (tpwp2.PartID = rp.PartID)
       )
+          --OR rp.ProductID = 'HW'
           OR rp.LineType = 'HARDWARE'
       )
       AND tpw.IsProcessed = 0;

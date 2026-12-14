@@ -44,11 +44,10 @@ sqlcmd -S sqlb -U claude_readonly -P '<password>' -d GenieDev -N -C -t 540 -W -s
   -i 'D:\source\repos\genie\genie-sql\validation\vwActiveWorksheetPart_validation.sql'
 ```
 
-`claude_readonly` can create `#temp` tables but **lacks `VIEW DEFINITION`** — `OBJECT_DEFINITION`
-returns NULL, so view DDL cannot be re-scripted from the server. That is why `views/` holds
-definitions captured by hand, and why they must be updated in the same change that alters the
-database. Granting `VIEW DEFINITION ON OBJECT::dbo.vwActiveWorksheetPart TO claude_readonly`
-would remove the friction.
+`claude_readonly` can create `#temp` tables and, since 2026-12-10, has `VIEW DEFINITION` on GenieDev:
+`OBJECT_DEFINITION` returns the live text, so capture a view verbatim from the server (and record its
+`HASHBYTES('SHA2_256', ...)`) instead of reconstructing it by hand. `SHOWPLAN` is still not granted.
+Files in `views/` must still be updated in the same change that alters the database.
 
 ## Conventions
 

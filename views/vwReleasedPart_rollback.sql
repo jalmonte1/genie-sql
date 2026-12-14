@@ -1,6 +1,6 @@
 /* GenieDev.dbo.vwReleasedPart - ROLLBACK: the definition BEFORE the drawing-pull flag change.
-   Captured verbatim with OBJECT_DEFINITION() from FIC-SQL02 (sqlb) / GenieDev on 2026-12-14.
-   Server modify_date it reflects: 2026-10-01 10:47:15.223.
+   Captured verbatim with OBJECT_DEFINITION() from GenieDev on 2026-12-14, right after its restore from the production Genie backup.
+   Server modify_date it reflects: 2026-10-07 09:19:01.830.
    SHA2_256 of OBJECT_DEFINITION at capture:
      0x7399808E113C4427C2396B50EEAB4999E225570FD8F441C51F7DE385896A81CF
    Only CREATE VIEW -> ALTER VIEW was changed. Run views/vwActiveWorksheetPart_rollback.sql and

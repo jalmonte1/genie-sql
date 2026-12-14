@@ -1,6 +1,6 @@
 /* GenieDev.dbo.vwWorksheetPart - as applied by deploy/DrawingPullFlag_1_views.sql.
-   Scripted verbatim with OBJECT_DEFINITION() from FIC-SQL02 (sqlb) / GenieDev on 2026-12-10
-   (claude_readonly now has VIEW DEFINITION), then changed in two places only:
+   Scripted verbatim with OBJECT_DEFINITION() from GenieDev on 2026-12-14, right after its restore from the production Genie backup
+   (so this is production's text), then changed in two places only:
      * PullDrawing is the stored tblProjectWorksheetPart.PullDrawing bit (0 when NULL). It no longer
        re-derives the decision from vwDrawingPullFlag, Hardware_c and the order line.
      * The LEFT JOIN to dbo.vwDrawingPullFlag is removed: the bit comes from dbo.vwReleasedPart (rp), which
@@ -11,7 +11,7 @@ GO
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_NULLS ON;
 GO
-CREATE VIEW dbo.vwWorksheetPart
+CREATE VIEW [dbo].[vwWorksheetPart]
 AS
 SELECT rp.TransactionID,
        rp.AuthorID,

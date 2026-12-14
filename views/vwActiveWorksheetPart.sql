@@ -1,6 +1,6 @@
 /* GenieDev.dbo.vwActiveWorksheetPart - as applied by deploy/DrawingPullFlag_1_views.sql.
-   Scripted verbatim with OBJECT_DEFINITION() from FIC-SQL02 (sqlb) / GenieDev on 2026-12-10
-   (claude_readonly now has VIEW DEFINITION), then changed in two places only:
+   Scripted verbatim with OBJECT_DEFINITION() from GenieDev on 2026-12-14, right after its restore from the production Genie backup
+   (so this is production's text), then changed in two places only:
      * PullDrawing is the stored tblProjectWorksheetPart.PullDrawing bit (0 when NULL). It no longer
        re-derives the decision from vwDrawingPullFlag, Hardware_c and the order line.
      * The LEFT JOIN to dbo.vwDrawingPullFlag is removed: the bit comes from dbo.vwReleasedPart (rp), which
@@ -171,13 +171,12 @@ SELECT rp.TransactionID,
        ISNULL(icRel.WarehouseCode, rel.WarehouseCode) AS WarehouseCode,
        job.JobNum,
        job.JobClosed,
-       --CASE
-       --    WHEN ISNULL(job.QtyCompleted, 0) > ISNULL(assemQty.AssembledQty, 0) THEN
-       --        ISNULL(job.QtyCompleted, 0)
-       --    ELSE
-       --        ISNULL(assemQty.AssembledQty, 0)
-       --END AS QtyCompleted,
-       ISNULL(job.QtyCompleted, 0) AS QtyCompleted,
+       CASE
+           WHEN ISNULL(job.QtyCompleted, 0) > ISNULL(assemQty.AssembledQty, 0) THEN
+               ISNULL(job.QtyCompleted, 0)
+           ELSE
+               ISNULL(assemQty.AssembledQty, 0)
+       END AS QtyCompleted,
        ISNULL(
                  ISNULL(icRel.OurStockShippedQty, rel.OurStockShippedQty)
                  + ISNULL(icRel.OurJobShippedQty, rel.OurJobShippedQty),

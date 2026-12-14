@@ -60,7 +60,7 @@ INSERT INTO dbo.tblProjectWorksheet
 SELECT @New, AuthorID, ProjectID, WorksheetID, CCN, OrderNumber, WorksheetNumber, WorksheetName, ProductID,
        RevisionLevel + 1, ReleasedBy, @Now, IsFullyReleased, Notes, N'', 0, N'',
        NULL, N'', 0, 0, 0, 0, 0, @Now,
-       ForceIncludeHardware, N'Drawing pull flag test revision (not a real release)'
+       ForceIncludeHardware, N'Drawing pull test rev (not a real release)'
 FROM dbo.tblProjectWorksheet
 WHERE TransactionID = @Src;
 

@@ -1,16 +1,22 @@
 /* DrawingPullFlag_1_views.sql - make vwActiveWorksheetPart and vwWorksheetPart return the stored
    tblProjectWorksheetPart.PullDrawing bit instead of re-deriving it from dbo.vwDrawingPullFlag.
+   The bit reaches them through dbo.vwReleasedPart, which gains a PullDrawing column (0 for hardware rows).
+   Order: guard -> backfill (reads the OLD derived value, so it must run before the ALTERs) ->
+   ALTER vwReleasedPart -> ALTER vwActiveWorksheetPart / vwWorksheetPart -> refresh vwWorksheetRevival.
    Ships WITH the genie-api / genie-vue change on claude/fix/worksheets/drawing-pull-flag: that API writes
    the bit when a worksheet is received, so the screen and the puller read the same value.
    Run on GenieDev first, then on production (USE [Genie]) - plain SSMS, no SQLCMD mode needed.
-   Rollback: views/vwActiveWorksheetPart_rollback.sql and views/vwWorksheetPart_rollback.sql.
+   Rollback, in this order: views/vwActiveWorksheetPart_rollback.sql, views/vwWorksheetPart_rollback.sql,
+   then views/vwReleasedPart_rollback.sql. The backfilled bits can stay: nothing reads them after rollback
+   except the old views, which OR the bit in anyway.
 
-   GUARD: aborts unless both views still hash to GenieDev's pre-change text (captured 2026-12-10).
+   GUARD: aborts unless all three views still hash to GenieDev's pre-change text (captured 2026-12-10/14).
    A mismatch on production may be only whitespace - DIFF its definition against the _rollback files
    before overriding the guard. Do not just delete the guard. */
 USE [GenieDev];   -- change to [Genie] for production
 GO
-IF HASHBYTES('SHA2_256', OBJECT_DEFINITION(OBJECT_ID('dbo.vwActiveWorksheetPart'))) <> 0xABCB6D2C4090A0D9AE93399D9E18803D54AF4BFFA2F6502BB0791C6AFC264D0A
+IF HASHBYTES('SHA2_256', OBJECT_DEFINITION(OBJECT_ID('dbo.vwReleasedPart'))) <> 0x7399808E113C4427C2396B50EEAB4999E225570FD8F441C51F7DE385896A81CF
+   OR HASHBYTES('SHA2_256', OBJECT_DEFINITION(OBJECT_ID('dbo.vwActiveWorksheetPart'))) <> 0xABCB6D2C4090A0D9AE93399D9E18803D54AF4BFFA2F6502BB0791C6AFC264D0A
    OR HASHBYTES('SHA2_256', OBJECT_DEFINITION(OBJECT_ID('dbo.vwWorksheetPart'))) <> 0xD90A9BC97F9D5D1C302B1F46CF436468853F068ABFFDBD054AE7903215D2A991
 BEGIN
     RAISERROR('A view definition differs from the captured GenieDev text - diff before applying.', 16, 1);
@@ -36,6 +42,103 @@ UPDATE tpwp
  WHERE ISNULL(tpwp.PullDrawing, 0) = 0;
 PRINT CONCAT('Backfilled PullDrawing on ', @@ROWCOUNT, ' part rows.');
 COMMIT TRANSACTION;
+GO
+ALTER VIEW [dbo].[vwReleasedPart]
+AS
+SELECT tpwp.TransactionID,
+       tpwp.AuthorID,
+       tpwp.ProjectID,
+       tpwp.WorksheetID,
+       tpwp.PartID,
+       tpwp.RevisionLevel,
+       tpwp.PartNumber,
+       tpwp.PartName,
+       tpwp.PartDescription,
+       tpwp.ColorID,
+       tpwp.ProductID,
+       tpwp.ShopID,
+       tpwp.UnitWeight,
+       tpwp.FromStock,
+       tpwp.IsPhantom,
+       tpwp.CatalogPartNumber,
+       tpwp.ReleasedQty,
+       tpwp.DrawingNumber,
+       tpwp.PartProductionCode1,
+       tpwp.PartProductionCode2,
+       tpwp.MaterialCost,
+       tpwp.LaborCost,
+       tpwp.IsProcessed,
+       tpwp.SetupCost,
+       tpwp.IsProcessing,
+       tpwp.ShortDescriptionOverride,
+       tpwp.LongDescriptionOverride,
+       tpwp.UnitWeightOverride,
+       tpwp.MaterialCostOverride,
+       tpwp.SetupCostOverride,
+       tpwp.RunCostOverride,
+       tpwp.PaintMaterialCostOverride,
+       tpwp.PaintLaborCostOverride,
+       tpwp.MaterialDetailOverride,
+       tpwp.LaborDetailOverride,
+       tpwp.PartProperties,
+       tpwp.SyncStatus,
+	   tpwp.IsOverridden,
+	   tpwp.OverrideReason,
+       tpwp.PullDrawing,
+       'BUILD' AS LineType
+FROM transfer.tblProjectWorksheetPart AS tpwp
+WHERE tpwp.AuthorID = '__'
+      OR
+      (
+          tpwp.AuthorID <> '__'
+          AND tpwp.ProductID <> 'HW'
+      )
+UNION
+SELECT hw.TransactionID,
+       hw.AuthorID,
+       hw.ProjectID,
+       hw.WorksheetID,
+       hw.MaterialID AS PartID,
+       0 AS RevisionLevel,
+       hw.MaterialID AS PartNumber,
+       'xxhardware' AS PartName,
+       part.PartDescription,
+       hw.ColorID,
+       'HW' AS ProductID,
+       '' AS ShopID,
+       part.NetWeight AS UnitWeight,
+       CAST(1 AS BIT) AS FromStock,
+       CAST(0 AS BIT) AS IsPhantom,
+       '' AS CatalogPartNumber,
+       hw.Qty AS ReleasedQty,
+       '' AS DrawingNumber,
+       '' AS PartProductionCode1,
+       '' AS PartProductionCode2,
+       hw.UnitCost AS MaterialCost,
+       0 AS LaborCost,
+       hw.IsProcessed,
+       0 AS SetupCost,
+       hw.IsProcessing,
+       CAST(0 AS BIT) AS ShortDescriptionOverride,
+       CAST(0 AS BIT) AS LongDescriptionOverride,
+       CAST(0 AS BIT) AS UnitWeightOverride,
+       CAST(0 AS BIT) AS MaterialCostOverride,
+       CAST(0 AS BIT) AS SetupCostOverride,
+       CAST(0 AS BIT) AS RunCostOverride,
+       CAST(0 AS BIT) AS PaintMaterialCostOverride,
+       CAST(0 AS BIT) AS PaintLaborCostOverride,
+       CAST(0 AS BIT) AS MaterialDetailOverride,
+       CAST(0 AS BIT) AS LaborDetailOverride,
+       '' AS PartProperties,
+       '' AS SyncStatus,
+	   CAST(0 AS bit) AS IsOverridden,
+	   NULL AS OverrideReason,
+       CAST(0 AS BIT) AS PullDrawing,
+       'HARDWARE' AS LineType
+FROM transfer.tblProjectWorksheetHardware AS hw
+    LEFT OUTER JOIN epicor.Part AS part
+        ON part.Company = 'FUS'
+           AND part.PartNum = hw.MaterialID;
 GO
 ALTER VIEW [dbo].[vwActiveWorksheetPart]
 AS
@@ -217,7 +320,7 @@ SELECT rp.TransactionID,
        --mes.fnReplaceStockPartNumber(EpiPart.PartNum) AS EpiPartNum,
        EpiPart.ClassID,
        EpiPart.Stocked_c,
-       CAST(ISNULL(pf.PullDrawing, 0) AS BIT) AS PullDrawing, -- the stored flag, set by Genie (DrawingPullRules) and edited by users
+       CAST(ISNULL(rp.PullDrawing, 0) AS BIT) AS PullDrawing, -- the stored flag via vwReleasedPart, set by Genie (DrawingPullRules) and edited by users
        CONVERT(   BIT,
                   CASE
                       WHEN tpw.AuthorID = '__' THEN
@@ -239,17 +342,6 @@ SELECT rp.TransactionID,
 FROM transfer.tblProjectWorksheet AS tpw
     INNER JOIN dbo.vwReleasedPart AS rp
         ON tpw.TransactionID = rp.TransactionID
-    LEFT OUTER JOIN
-    (
-        SELECT tpwpPull.TransactionID,
-               tpwpPull.PartID,
-               MAX(CAST(ISNULL(tpwpPull.PullDrawing, 0) AS INT)) AS PullDrawing
-        FROM transfer.tblProjectWorksheetPart AS tpwpPull
-        GROUP BY tpwpPull.TransactionID,
-                 tpwpPull.PartID
-    ) AS pf
-        ON pf.TransactionID = rp.TransactionID
-           AND pf.PartID = rp.PartID
     LEFT OUTER JOIN transfer.tblProjectWorksheetPartMaterial AS tpwpm
         ON tpwpm.TransactionID = rp.TransactionID
            AND tpwpm.PartID = rp.PartID
@@ -512,7 +604,7 @@ SELECT rp.TransactionID,
        --mes.fnReplaceStockPartNumber(EpiPart.PartNum) AS EpiPartNum,
        EpiPart.ClassID,
        EpiPart.Stocked_c,
-       CAST(ISNULL(pf.PullDrawing, 0) AS BIT) AS PullDrawing, -- the stored flag, set by Genie (DrawingPullRules) and edited by users
+       CAST(ISNULL(rp.PullDrawing, 0) AS BIT) AS PullDrawing, -- the stored flag via vwReleasedPart, set by Genie (DrawingPullRules) and edited by users
        CONVERT(   BIT,
                   CASE
                       WHEN tpw.AuthorID = '__' THEN
@@ -534,17 +626,6 @@ SELECT rp.TransactionID,
 FROM transfer.tblProjectWorksheet AS tpw
     INNER JOIN dbo.vwReleasedPart AS rp
         ON tpw.TransactionID = rp.TransactionID
-    LEFT OUTER JOIN
-    (
-        SELECT tpwpPull.TransactionID,
-               tpwpPull.PartID,
-               MAX(CAST(ISNULL(tpwpPull.PullDrawing, 0) AS INT)) AS PullDrawing
-        FROM transfer.tblProjectWorksheetPart AS tpwpPull
-        GROUP BY tpwpPull.TransactionID,
-                 tpwpPull.PartID
-    ) AS pf
-        ON pf.TransactionID = rp.TransactionID
-           AND pf.PartID = rp.PartID
     LEFT OUTER JOIN transfer.tblProjectWorksheetPartMaterial AS tpwpm
         ON tpwpm.TransactionID = rp.TransactionID
            AND tpwpm.PartID = rp.PartID
@@ -628,6 +709,9 @@ WHERE (
           --OR rp.ProductID = 'HW'
           OR rp.LineType = 'HARDWARE'
       );
+GO
+-- vwWorksheetRevival also reads vwReleasedPart (named columns, unaffected); refresh its metadata anyway.
+EXEC sys.sp_refreshview N'dbo.vwWorksheetRevival';
 GO
 SET NOEXEC OFF;
 GO

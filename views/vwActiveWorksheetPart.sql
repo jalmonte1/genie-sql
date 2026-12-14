@@ -3,7 +3,8 @@
    (claude_readonly now has VIEW DEFINITION), then changed in two places only:
      * PullDrawing is the stored tblProjectWorksheetPart.PullDrawing bit (0 when NULL). It no longer
        re-derives the decision from vwDrawingPullFlag, Hardware_c and the order line.
-     * The LEFT JOIN to dbo.vwDrawingPullFlag is replaced by a GROUP BY over transfer.tblProjectWorksheetPart.
+     * The LEFT JOIN to dbo.vwDrawingPullFlag is removed: the bit comes from dbo.vwReleasedPart (rp), which
+       now carries tblProjectWorksheetPart.PullDrawing (Genie writes the same value on every revision of a part).
    Pre-change text: views/vwActiveWorksheetPart_rollback.sql.
    This comment sits in its own batch so it does not become part of the stored definition. */
 GO
@@ -190,7 +191,7 @@ SELECT rp.TransactionID,
        --mes.fnReplaceStockPartNumber(EpiPart.PartNum) AS EpiPartNum,
        EpiPart.ClassID,
        EpiPart.Stocked_c,
-       CAST(ISNULL(pf.PullDrawing, 0) AS BIT) AS PullDrawing, -- the stored flag, set by Genie (DrawingPullRules) and edited by users
+       CAST(ISNULL(rp.PullDrawing, 0) AS BIT) AS PullDrawing, -- the stored flag via vwReleasedPart, set by Genie (DrawingPullRules) and edited by users
        CONVERT(   BIT,
                   CASE
                       WHEN tpw.AuthorID = '__' THEN
@@ -212,17 +213,6 @@ SELECT rp.TransactionID,
 FROM transfer.tblProjectWorksheet AS tpw
     INNER JOIN dbo.vwReleasedPart AS rp
         ON tpw.TransactionID = rp.TransactionID
-    LEFT OUTER JOIN
-    (
-        SELECT tpwpPull.TransactionID,
-               tpwpPull.PartID,
-               MAX(CAST(ISNULL(tpwpPull.PullDrawing, 0) AS INT)) AS PullDrawing
-        FROM transfer.tblProjectWorksheetPart AS tpwpPull
-        GROUP BY tpwpPull.TransactionID,
-                 tpwpPull.PartID
-    ) AS pf
-        ON pf.TransactionID = rp.TransactionID
-           AND pf.PartID = rp.PartID
     LEFT OUTER JOIN transfer.tblProjectWorksheetPartMaterial AS tpwpm
         ON tpwpm.TransactionID = rp.TransactionID
            AND tpwpm.PartID = rp.PartID

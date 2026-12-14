@@ -5,6 +5,8 @@
    ALTER vwReleasedPart -> ALTER vwActiveWorksheetPart / vwWorksheetPart -> refresh vwWorksheetRevival.
    Ships WITH the genie-api / genie-vue change on claude/fix/worksheets/drawing-pull-flag: that API writes
    the bit when a worksheet is received, so the screen and the puller read the same value.
+   This backfills ACTIVE worksheets only; deploy/DrawingPullFlag_1b_backfill_history.sql covers processed
+   worksheets since 2022 (so revived ones pull what the old code pulled) - run it in the same window.
    Run on GenieDev first, then on production (USE [Genie]) - plain SSMS, no SQLCMD mode needed.
    Rollback, in this order: views/vwActiveWorksheetPart_rollback.sql, views/vwWorksheetPart_rollback.sql,
    then views/vwReleasedPart_rollback.sql. The backfilled bits can stay: nothing reads them after rollback

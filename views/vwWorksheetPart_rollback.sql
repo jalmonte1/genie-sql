@@ -1,8 +1,8 @@
 /* GenieDev.dbo.vwWorksheetPart - ROLLBACK: the definition BEFORE the drawing-pull flag change.
-   Captured verbatim with OBJECT_DEFINITION() from FIC-SQL02 (sqlb) / GenieDev on 2026-12-10.
-   Server modify_date it reflects: 2026-09-16 22:37:38.760.
+   Captured verbatim with OBJECT_DEFINITION() from GenieDev on 2026-12-14, right after its restore from the production Genie backup.
+   Server modify_date it reflects: 2026-10-07 09:19:01.853.
    SHA2_256 of OBJECT_DEFINITION at capture:
-     0xD90A9BC97F9D5D1C302B1F46CF436468853F068ABFFDBD054AE7903215D2A991
+     0x5D35F09982C2B54EA8803B9D58BF0A8FF3C5B5393F7550D3C19A81A3E3C1C950
    Only CREATE VIEW -> ALTER VIEW was changed. Needs dbo.vwDrawingPullFlag to exist, so run
    views/vwDrawingPull_retired.sql first if deploy/DrawingPullFlag_2_drop_pull_views.sql has run.
    This comment sits in its own batch so it does not become part of the stored definition. */
@@ -10,7 +10,7 @@ GO
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_NULLS ON;
 GO
-ALTER VIEW dbo.vwWorksheetPart
+ALTER VIEW [dbo].[vwWorksheetPart]
 AS
 SELECT rp.TransactionID,
        rp.AuthorID,

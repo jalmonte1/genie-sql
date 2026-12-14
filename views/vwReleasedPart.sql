@@ -1,5 +1,5 @@
 /* GenieDev.dbo.vwReleasedPart - as applied by deploy/DrawingPullFlag_1_views.sql.
-   Scripted verbatim with OBJECT_DEFINITION() from FIC-SQL02 (sqlb) / GenieDev on 2026-12-14, then changed
+   Scripted verbatim with OBJECT_DEFINITION() from GenieDev on 2026-12-14, right after its restore from the production Genie backup, then changed
    in one place: both UNION branches gain PullDrawing just before LineType - the stored
    tblProjectWorksheetPart.PullDrawing bit for BUILD rows, always 0 for HARDWARE rows.
    vwActiveWorksheetPart and vwWorksheetPart read it as rp.PullDrawing.

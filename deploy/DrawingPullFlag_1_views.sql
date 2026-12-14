@@ -10,16 +10,17 @@
    then views/vwReleasedPart_rollback.sql. The backfilled bits can stay: nothing reads them after rollback
    except the old views, which OR the bit in anyway.
 
-   GUARD: aborts unless all three views still hash to GenieDev's pre-change text (captured 2026-12-10/14).
-   A mismatch on production may be only whitespace - DIFF its definition against the _rollback files
+   GUARD: aborts unless all three views still hash to production's pre-change text, captured 2026-12-14 from
+   GenieDev just after its restore from the production backup (the _rollback files hold that text).
+   A mismatch means a view changed after 2026-12-14 - DIFF its definition against the _rollback files
    before overriding the guard. Do not just delete the guard. */
 USE [GenieDev];   -- change to [Genie] for production
 GO
 IF HASHBYTES('SHA2_256', OBJECT_DEFINITION(OBJECT_ID('dbo.vwReleasedPart'))) <> 0x7399808E113C4427C2396B50EEAB4999E225570FD8F441C51F7DE385896A81CF
-   OR HASHBYTES('SHA2_256', OBJECT_DEFINITION(OBJECT_ID('dbo.vwActiveWorksheetPart'))) <> 0xABCB6D2C4090A0D9AE93399D9E18803D54AF4BFFA2F6502BB0791C6AFC264D0A
-   OR HASHBYTES('SHA2_256', OBJECT_DEFINITION(OBJECT_ID('dbo.vwWorksheetPart'))) <> 0xD90A9BC97F9D5D1C302B1F46CF436468853F068ABFFDBD054AE7903215D2A991
+   OR HASHBYTES('SHA2_256', OBJECT_DEFINITION(OBJECT_ID('dbo.vwActiveWorksheetPart'))) <> 0xCE8F84E4D840A34E81B8BBF3760464AF7442ABA0AB0EB442906DFC5DC2AA25D7
+   OR HASHBYTES('SHA2_256', OBJECT_DEFINITION(OBJECT_ID('dbo.vwWorksheetPart'))) <> 0x5D35F09982C2B54EA8803B9D58BF0A8FF3C5B5393F7550D3C19A81A3E3C1C950
 BEGIN
-    RAISERROR('A view definition differs from the captured GenieDev text - diff before applying.', 16, 1);
+    RAISERROR('A view definition differs from the captured production text - diff before applying.', 16, 1);
     SET NOEXEC ON;   -- persists across GO, so the ALTERs below never run
 END
 GO
@@ -28,7 +29,8 @@ SET ANSI_NULLS ON;
 GO
 -- BACKFILL: worksheets received before the new API never had the bit written, so copy what the screen
 -- shows today (the derived value, hardware excluded) into the bit. Only raises 0 -> 1; never clears a bit,
--- so it is safe to run before or after the API deploy. GenieDev 2026-12-10: 5,442 rows on 1,323 worksheets.
+-- so it is safe to run before or after the API deploy. Size: GenieDev 2026-12-10 needed 5,442 rows on 1,323
+-- worksheets; by 2026-12-14 an equivalent update had already been run on PB6TestTransfer, leaving 35 rows.
 IF OBJECT_ID('tempdb..#pullBackfill') IS NOT NULL DROP TABLE #pullBackfill;
 SELECT DISTINCT a.TransactionID, a.PartID
 INTO #pullBackfill
@@ -300,13 +302,12 @@ SELECT rp.TransactionID,
        ISNULL(icRel.WarehouseCode, rel.WarehouseCode) AS WarehouseCode,
        job.JobNum,
        job.JobClosed,
-       --CASE
-       --    WHEN ISNULL(job.QtyCompleted, 0) > ISNULL(assemQty.AssembledQty, 0) THEN
-       --        ISNULL(job.QtyCompleted, 0)
-       --    ELSE
-       --        ISNULL(assemQty.AssembledQty, 0)
-       --END AS QtyCompleted,
-       ISNULL(job.QtyCompleted, 0) AS QtyCompleted,
+       CASE
+           WHEN ISNULL(job.QtyCompleted, 0) > ISNULL(assemQty.AssembledQty, 0) THEN
+               ISNULL(job.QtyCompleted, 0)
+           ELSE
+               ISNULL(assemQty.AssembledQty, 0)
+       END AS QtyCompleted,
        ISNULL(
                  ISNULL(icRel.OurStockShippedQty, rel.OurStockShippedQty)
                  + ISNULL(icRel.OurJobShippedQty, rel.OurJobShippedQty),
@@ -427,7 +428,7 @@ WHERE (
       )
       AND tpw.IsProcessed = 0;
 GO
-ALTER VIEW dbo.vwWorksheetPart
+ALTER VIEW [dbo].[vwWorksheetPart]
 AS
 SELECT rp.TransactionID,
        rp.AuthorID,

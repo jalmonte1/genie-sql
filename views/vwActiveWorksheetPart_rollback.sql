@@ -1,8 +1,8 @@
 /* GenieDev.dbo.vwActiveWorksheetPart - ROLLBACK: the definition BEFORE the drawing-pull flag change.
-   Captured verbatim with OBJECT_DEFINITION() from FIC-SQL02 (sqlb) / GenieDev on 2026-12-10.
-   Server modify_date it reflects: 2026-10-14 19:43:53.930.
+   Captured verbatim with OBJECT_DEFINITION() from GenieDev on 2026-12-14, right after its restore from the production Genie backup.
+   Server modify_date it reflects: 2026-10-07 09:19:01.863.
    SHA2_256 of OBJECT_DEFINITION at capture:
-     0xABCB6D2C4090A0D9AE93399D9E18803D54AF4BFFA2F6502BB0791C6AFC264D0A
+     0xCE8F84E4D840A34E81B8BBF3760464AF7442ABA0AB0EB442906DFC5DC2AA25D7
    Only CREATE VIEW -> ALTER VIEW was changed. Needs dbo.vwDrawingPullFlag to exist, so run
    views/vwDrawingPull_retired.sql first if deploy/DrawingPullFlag_2_drop_pull_views.sql has run.
    This comment sits in its own batch so it does not become part of the stored definition. */
@@ -170,13 +170,12 @@ SELECT rp.TransactionID,
        ISNULL(icRel.WarehouseCode, rel.WarehouseCode) AS WarehouseCode,
        job.JobNum,
        job.JobClosed,
-       --CASE
-       --    WHEN ISNULL(job.QtyCompleted, 0) > ISNULL(assemQty.AssembledQty, 0) THEN
-       --        ISNULL(job.QtyCompleted, 0)
-       --    ELSE
-       --        ISNULL(assemQty.AssembledQty, 0)
-       --END AS QtyCompleted,
-       ISNULL(job.QtyCompleted, 0) AS QtyCompleted,
+       CASE
+           WHEN ISNULL(job.QtyCompleted, 0) > ISNULL(assemQty.AssembledQty, 0) THEN
+               ISNULL(job.QtyCompleted, 0)
+           ELSE
+               ISNULL(assemQty.AssembledQty, 0)
+       END AS QtyCompleted,
        ISNULL(
                  ISNULL(icRel.OurStockShippedQty, rel.OurStockShippedQty)
                  + ISNULL(icRel.OurJobShippedQty, rel.OurJobShippedQty),

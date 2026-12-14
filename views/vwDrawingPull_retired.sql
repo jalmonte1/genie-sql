@@ -1,10 +1,10 @@
 /* The three drawing-pull views retired by deploy/DrawingPullFlag_2_drop_pull_views.sql - kept so they can be restored.
-   Captured verbatim with OBJECT_DEFINITION() from FIC-SQL02 (sqlb) / GenieDev on 2026-12-10.
+   Captured verbatim with OBJECT_DEFINITION() from GenieDev on 2026-12-14, right after its restore from the production Genie backup.
    Their rule (any PB part/material change OR the stored PullDrawing bit) now lives in genie-api
    GenieDrawingPuller/DrawingPullRules.cs, which writes the bit; the puller reads only the bit.
-   vwDrawingPull: modify_date 2026-10-19 17:40:01.577, SHA2_256 0xC74B9BFEFD73556E14715490C83BC8CB2458504D9A74D28314E47A20C0238A46
-   vwDrawingPullByPlant: modify_date 2026-10-19 17:40:01.573, SHA2_256 0x590A7DA7F80E29A109A7316C391EF5C6EB5072B95576F4D12213D7B846A16048
-   vwDrawingPullFlag: modify_date 2026-10-19 17:40:01.577, SHA2_256 0x3105E60CD97E3CE5A5A36B72E78A07191D214A76460711437EA80D689F02F559
+   vwDrawingPull: modify_date 2026-10-19 18:07:52.390, SHA2_256 0xC74B9BFEFD73556E14715490C83BC8CB2458504D9A74D28314E47A20C0238A46
+   vwDrawingPullByPlant: modify_date 2026-10-19 18:07:52.387, SHA2_256 0x590A7DA7F80E29A109A7316C391EF5C6EB5072B95576F4D12213D7B846A16048
+   vwDrawingPullFlag: modify_date 2026-10-19 18:07:52.393, SHA2_256 0x3105E60CD97E3CE5A5A36B72E78A07191D214A76460711437EA80D689F02F559
    This comment sits in its own batch so it does not become part of a stored definition. */
 GO
 SET QUOTED_IDENTIFIER ON;
